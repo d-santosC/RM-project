@@ -1,0 +1,9 @@
+{
+ "PEN_OFFSET_MM": [
+  35.87,
+  36.58
+ ],
+ "HEADING_OFFSET_DEG": 1.36,
+ "MM_S_PER_UNIT": 0.3345,
+ "WHEEL_BASE_MM": 100.3
+}

@@ -1,3 +1,7 @@
 opencv-python
 pytesseract
 scikit-image
+numpy
+pillow
+tdmclient
+pygrabber; sys_platform == "win32"

@@ -1,2 +1,9 @@
 .venv/
 __pycache__/
+output/
+output_m3/
+robot_drawing/calibration_sim.json
+track_test_*.png
+camera_debug.png
+robot_drawing/calibration_webots.json
+output_webots/
