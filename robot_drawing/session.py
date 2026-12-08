@@ -11,6 +11,7 @@ from tracker import Tracker
 
 
 class DryRunRobot(RobotBase):
+    # simulate a robot without sending real motor commands
     def __init__(self, s):
         super().__init__(s)
         self.wheels = (0, 0)
@@ -23,6 +24,7 @@ BACKENDS = {"dshow": getattr(cv2, "CAP_DSHOW", 700), "msmf": getattr(cv2, "CAP_M
             "any": cv2.CAP_ANY}
 
 
+# list camera names on Windows for name-based camera selection
 def camera_names():
     if os.name != "nt":
         return []
@@ -33,8 +35,10 @@ def camera_names():
         return []
 
 
+# convert a camera argument into a video file or backend and camera index
 def parse_camera(spec):
     spec = str(spec)
+    # existing paths are replayed as video files
     if os.path.exists(spec):
         return "file", None, spec
     default = "dshow" if os.name == "nt" else "any"
@@ -50,10 +54,12 @@ def parse_camera(spec):
     raise SystemExit(f"No camera named '{spec}'. Cameras: {names or 'unknown (pip install pygrabber)'}")
 
 
+# check whether a frame is missing or almost completely black
 def frame_is_black(frame):
     return frame is None or (frame.mean() < 8 and frame.std() < 6)
 
 
+# wait until the camera produces a usable, non-black frame
 def _read_until_picture(cap, wait_s, verbose=False):
     frame, t0, said = None, time.monotonic(), 0
     while time.monotonic() - t0 < wait_s:
@@ -70,6 +76,7 @@ def _read_until_picture(cap, wait_s, verbose=False):
     return False, frame
 
 
+# open a camera and optionally retry at a larger resolution
 def probe_camera(index, backend, wait_s=10.0, want=(1280, 720), verbose=False):
     cap = cv2.VideoCapture(index, backend)
     if not cap.isOpened():
@@ -80,6 +87,7 @@ def probe_camera(index, backend, wait_s=10.0, want=(1280, 720), verbose=False):
         return None, frame
     h, w = frame.shape[:2]
     if want and w < want[0]:
+        # request the preferred resolution, then restore the original if it fails
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, want[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, want[1])
         ok2, f2 = _read_until_picture(cap, 3.0)
@@ -96,10 +104,12 @@ def probe_camera(index, backend, wait_s=10.0, want=(1280, 720), verbose=False):
     return cap, frame
 
 
+# open and read frames from a physical camera or replayed video
 class Camera:
     def __init__(self, spec, wait_s=45.0, tries=2):
         kind, index, name = parse_camera(spec)
         self.is_file = kind == "file"
+        # video files bypass live-camera connection and resolution handling
         if self.is_file:
             self.cap = cv2.VideoCapture(name)
             if not self.cap.isOpened():
@@ -110,6 +120,7 @@ class Camera:
             name = names[index] if kind == "dshow" and index < len(names) else ""
         label = f"camera {index} via {kind.upper()}" + (f' "{name}"' if name else "")
         self.cap, frame = None, None
+        # retry live-camera opening before reporting a connection problem
         for attempt in range(1, tries + 1):
             print(f"Opening {label} (attempt {attempt}/{tries}, waiting up to {wait_s:.0f} s)...")
             self.cap, frame = probe_camera(index, BACKENDS[kind], wait_s=wait_s, verbose=True)
@@ -127,6 +138,7 @@ class Camera:
         print(f"Using {label}: {w}x{h}")
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
+    # read one frame and apply simulated video timing for replay files
     def read(self):
         ok, frame = self.cap.read()
         if not ok:
@@ -135,11 +147,14 @@ class Camera:
             time.sleep(1 / 30)
         return time.monotonic(), frame
 
+    # release the OpenCV capture resource
     def release(self):
         self.cap.release()
 
 
+# coordinate the camera, tracker, robot, display, and optional video output
 class Session:
+    # initialize the hardware or dry-run components used by a drawing session
     def __init__(self, s, camera, no_robot=False, headless=False, video_path=None, video_every=3):
         self.s = s
         self.headless = headless
@@ -152,20 +167,25 @@ class Session:
         self.robot = DryRunRobot(s) if no_robot else ThymioRobot(s)
         self.tracker = Tracker(s)
 
+    # read a frame and apply session-level mirroring if enabled
     def tick(self):
         t, frame = self.cam.read()
         if self.mirror:
             frame = cv2.flip(frame, 1)
         return t, frame
 
+    # return the session clock time for log and timeout calculations
     def now(self):
         return time.monotonic()
 
+    # report the configured delay used to predict the robot during capture latency
     def latency(self, t_cap):
         return self.s.CAMERA_LATENCY_S
 
+    # optionally record a frame and display it in the OpenCV window
     def show(self, img, wait=1):
         self._n += 1
+        # create the video writer on the first frame that is due to be saved
         if self.video_path and self.video_every and self._n % self.video_every == 0:
             if self._video is None:
                 h, w = img.shape[:2]
@@ -177,6 +197,7 @@ class Session:
         cv2.imshow("M3", img)
         return cv2.waitKey(wait) & 0xFF
 
+    # collect corner-marker samples and determine the paper coordinate transform
     def lock_paper(self, timeout=60):
         print("Looking for the 4 corner markers (keep them uncovered)...")
         tr, s = self.tracker, self.s
@@ -186,6 +207,7 @@ class Session:
             _, frame = self.tick()
             markers = tr.detect(frame)
             if not mirror_checked and not markers:
+                # test a horizontally flipped frame when no markers are visible
                 flipped = tr.detect(cv2.flip(frame, 1))
                 if flipped:
                     self.mirror = True
@@ -194,6 +216,7 @@ class Session:
                     frame = cv2.flip(frame, 1)
                     markers = flipped
                 mirror_checked = time.monotonic() - t0 > 3
+            # accumulate one median-ready sample for each visible corner
             n = tr.add_paper_sample(markers)
             seen = sorted(markers)
             dbg = tr.draw_overlay(frame, markers=markers)
@@ -213,6 +236,7 @@ class Session:
         print("Paper locked. Point under the camera =", np.round(tr.nadir, 1), "mm")
         return frame
 
+    # stop the robot and release camera, video, and OpenCV resources
     def close(self):
         try:
             self.robot.close()
@@ -224,9 +248,11 @@ class Session:
                 cv2.destroyAllWindows()
 
 
+# draw a translucent text band over a camera or result frame
 def put_text(img, lines, y0=28):
     h = 26 * len(lines) + 10
     top = max(0, y0 - 22)
+    # darken the selected text area to improve readability
     band = img[top:top + h]
     band[:] = (band * 0.35).astype(band.dtype)
     for i, line in enumerate(lines):
