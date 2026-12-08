@@ -1,4 +1,3 @@
-"""Small shared helpers: pose type, angle maths, settings (config + calibration)."""
 import json
 import math
 from dataclasses import dataclass
@@ -13,17 +12,16 @@ CALIBRATION_FILE = HERE / "calibration.json"
 
 @dataclass
 class Pose:
-    x: float          # pen position on the paper (mm)
+    x: float
     y: float
-    theta: float      # robot heading (rad, 0 = +x, counter-clockwise)
-    t: float = 0.0    # time the frame was captured
+    theta: float
+    t: float = 0.0
 
     def xy(self):
         return (self.x, self.y)
 
 
 def aruco_marker_image(dictionary, marker_id, side_px):
-    """Marker image, for both new (>= 4.7) and old OpenCV."""
     import cv2
     if hasattr(cv2.aruco, "generateImageMarker"):
         return cv2.aruco.generateImageMarker(dictionary, marker_id, side_px)
@@ -31,7 +29,6 @@ def aruco_marker_image(dictionary, marker_id, side_px):
 
 
 def wrap(a):
-    """Angle to [-pi, pi)."""
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
@@ -40,7 +37,6 @@ def clamp(v, lo, hi):
 
 
 def load_settings(calibration=CALIBRATION_FILE):
-    """config.py values, overridden by calibration.json if it exists."""
     s = SimpleNamespace(**{k: getattr(config, k) for k in dir(config) if k.isupper()})
     path = Path(calibration) if calibration else None
     if path and path.exists():

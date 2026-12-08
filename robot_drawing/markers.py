@@ -1,22 +1,3 @@
-"""
-Make the printable markers (A4 PDF, print at 100% / "actual size", NOT "fit to page").
-
-    python markers.py                 -> markers_a4.pdf (+ PNG)
-
-Page contents: the 4 corner markers (IDs 0..3) and the robot marker (ID 10),
-each with its white border, ID label and an arrow showing which way is "up",
-plus a 100 mm line to check the printer didn't scale the page.
-
-Where they go:
-  * corners: centres at the corners of the drawing area, ALL with the arrow
-    pointing the same way (towards marker 3 / the top of the paper), in this order
-        3 ---- 2
-        |      |
-        0 ---- 1
-    then measure the distance between centres -> PAPER_W, PAPER_H in config.py
-  * robot: on top of the Thymio, behind the pen hole, arrow pointing to the
-    robot's FRONT. calibrate.py measures exactly where it ended up.
-"""
 import argparse
 from pathlib import Path
 
@@ -33,21 +14,20 @@ MM = DPI / 25.4
 def font(size_px):
     try:
         return ImageFont.load_default(size=size_px)
-    except TypeError:                     # old Pillow
+    except TypeError:
         return ImageFont.load_default()
 
 
 def marker_tile(dictionary, mid, size_mm, label):
     side = int(round(size_mm * MM))
-    quiet = int(round(6 * MM))           # white border the detector needs
+    quiet = int(round(6 * MM))
     img = aruco_marker_image(dictionary, mid, side)
     tile = Image.new("L", (side + 2 * quiet, side + 2 * quiet + int(14 * MM)), 255)
     tile.paste(Image.fromarray(img), (quiet, quiet))
     d = ImageDraw.Draw(tile)
-    d.rectangle([0, 0, tile.width - 1, side + 2 * quiet - 1], outline=170, width=2)   # cut line
+    d.rectangle([0, 0, tile.width - 1, side + 2 * quiet - 1], outline=170, width=2)
     y = side + 2 * quiet + int(2 * MM)
     d.text((int(2 * MM), y), label, fill=0, font=font(int(3.2 * MM)))
-    # "up" arrow
     ax = tile.width - int(6 * MM)
     d.line([ax, y + int(10 * MM), ax, y], fill=0, width=6)
     d.polygon([(ax - int(2 * MM), y + int(3 * MM)), (ax + int(2 * MM), y + int(3 * MM)), (ax, y)], fill=0)
@@ -80,7 +60,6 @@ def main():
         page.paste(t, (x, y))
         x += t.width + gap
 
-    # scale check
     yl = page.height - int(25 * MM)
     d.line([x0, yl, x0 + int(100 * MM), yl], fill=0, width=4)
     for k in range(11):

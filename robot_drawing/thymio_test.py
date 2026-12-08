@@ -1,14 +1,3 @@
-"""
-Check the PC can talk to the Thymio, before anything else.
-
-    python thymio_test.py
-
-Needs Thymio Suite open (it runs the Thymio Device Manager) and the robot
-connected by cable or wireless dongle. The robot will:
-  LED green -> turn a little left -> turn a little right -> LED off,
-and the script prints the buttons you press for 5 seconds.
-LIFT the robot or give it space: the wheels move.
-"""
 import time
 
 from common import load_settings

@@ -1,15 +1,3 @@
-"""
-M2 -> M3 bridge: take the strokes from vectorize.py (paths.json) and turn them
-into a drawing plan on the paper.
-
-  1. scale/centre the word inside the paper (Thymio needs big letters)
-  2. drop points closer than MIN_POINT_SPACING (the robot can't follow 1 mm zig-zags)
-  3. join strokes whose end/start touch (saves a pen swap)
-  4. turn tiny strokes into dots (the dot of an "i")
-
-A "stroke" is a list of (x, y) in paper mm: pen goes in at the first point,
-follows the rest, pen comes out at the last point.
-"""
 import json
 import math
 import sys
@@ -28,13 +16,11 @@ def load_paths_json(path):
 
 
 def strokes_from_image(bgr, out_dir, epsilon=1.5):
-    """Run the M2 vectorizer on an image (webcam capture or file)."""
-    import vectorize  # ../vectorize/vectorize.py
+    import vectorize
     return vectorize.vectorize(bgr, width_mm=100.0, epsilon=epsilon, out_dir=str(out_dir))
 
 
 def text_image(word, height_px=260):
-    """Render a word in a handwriting-like font -> lets you test without a webcam."""
     font, scale, thick = cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 4.0, 9
     (tw, th), base = cv2.getTextSize(word, font, scale, thick)
     img = np.full((th + base + 80, tw + 80, 3), 255, np.uint8)
@@ -47,7 +33,6 @@ def _length(s):
 
 
 def fit_to_paper(strokes, s):
-    """Scale + translate so the word fits the paper (keeps aspect ratio)."""
     pts = np.array([p for st in strokes for p in st], float)
     lo, hi = pts.min(axis=0), pts.max(axis=0)
     size = np.maximum(hi - lo, 1e-6)
@@ -84,7 +69,6 @@ def merge_touching(strokes, gap):
 
 
 def order_from(strokes, start):
-    """Greedy nearest stroke (either direction) from the robot's start."""
     rest, pos, out = list(strokes), start, []
     while rest:
         options = [(math.dist(pos, st[0]), i, False) for i, st in enumerate(rest)]
@@ -112,7 +96,6 @@ def _build(strokes, s, start):
 
 
 def _pen_positions(plan, s):
-    """Every point the pen will visit, including the approach points."""
     pts = [p for st in plan for p in st]
     for st in plan:
         j = next((j for j in range(1, len(st)) if math.dist(st[0], st[j]) >= 2.0), None)
@@ -123,14 +106,6 @@ def _pen_positions(plan, s):
 
 
 def fits_view(plan, s, visible, nadir=None):
-    """Can the camera see the robot marker everywhere the pen will go?
-    1. The marker is beside the pen and turns around it, so every pen position
-       needs a free circle of radius r inside the camera view.
-    2. Seen from the camera, the robot marker must never lie on top of a corner
-       marker (they would merge and neither is detected). The marker is high
-       (above the pen), so it appears pushed away from the point under the
-       camera (nadir): that is taken into account for every heading.
-    Returns (ok, worst margin in mm)."""
     off = math.hypot(*s.PEN_OFFSET_MM)
     r = off + s.ROBOT_MARKER_MM * 0.75 + 8.0
     poly = np.asarray(visible, np.float32).reshape(-1, 1, 2)
@@ -144,17 +119,14 @@ def fits_view(plan, s, visible, nadir=None):
         nx, ny = nadir
         for x, y in pts:
             for a in np.linspace(0, 2 * math.pi, 24, endpoint=False):
-                mx, my = x - off * math.cos(a), y - off * math.sin(a)       # marker centre
-                sx, sy = nx + (mx - nx) * k, ny + (my - ny) * k             # where it is seen
+                mx, my = x - off * math.cos(a), y - off * math.sin(a)
+                sx, sy = nx + (mx - nx) * k, ny + (my - ny) * k
                 d = min(math.dist((sx, sy), c) for c in corners)
                 worst = min(worst, d - clear)
     return worst >= 0, worst
 
 
 def make_plan(strokes, s, start=(0.0, 0.0), visible=None, nadir=None):
-    """visible: polygon (paper mm) the camera sees at the robot-marker height
-    (Tracker.visible_region). If the robot would leave the picture somewhere,
-    the word is made smaller until it doesn't."""
     fitted, k = fit_to_paper(strokes, s)
     plan = _build(fitted, s, start)
     if visible is None:

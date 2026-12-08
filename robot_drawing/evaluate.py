@@ -1,17 +1,3 @@
-"""
-Validation of M3 (replaces "compare with odometry" from the proposal):
-
-1. estimated path: pen positions measured by the overhead camera while drawing,
-   compared with the planned strokes.
-2. photo of the result: the final overhead frame is rectified with the paper
-   homography (a top-down "scan"), the ink is segmented and compared with the
-   plan -> this measures the REAL drawing on the paper, automatically.
-3. (simulator only) the true pen trail.
-
-Metrics (mm): mean / RMS / max distance of the drawn points to the planned
-stroke, coverage = % of the planned stroke that has ink within 2 mm, and the
-start error of each stroke (how well the robot came back after a pen swap).
-"""
 import json
 import math
 
@@ -50,8 +36,6 @@ def nearest_on_polyline(p, poly):
 
 
 def constant_shift(plan, drawn):
-    """Average offset drawn - plan (a camera tilt / parallax residue shows up
-    as a constant shift of the whole word, which doesn't change its shape)."""
     vecs = [np.subtract(p, nearest_on_polyline(p, P)) for P, D in zip(plan, drawn) if len(P) > 1
             for p in D]
     return np.mean(vecs, axis=0) if vecs else np.zeros(2)
@@ -66,7 +50,6 @@ def resample(poly, step=1.0):
 
 
 def path_metrics(plan, drawn, tol=2.0):
-    """plan, drawn: lists of strokes (lists of (x, y)), same order."""
     dists, cover_ok, cover_n, starts = [], 0, 0, []
     for P, D in zip(plan, drawn):
         if not D:
@@ -112,7 +95,6 @@ def photo_metrics(tracker, frame, plan, out, px_per_mm=3.0, margin=30.0):
     ink = cv2.adaptiveThreshold(cv2.GaussianBlur(gray, (5, 5), 0), 255,
                                 cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 12)
     to_px = lambda p: (P @ np.array([p[0], p[1], 1.0]))[:2]
-    # only look inside the marker rectangle, without the markers themselves
     roi = np.zeros_like(ink)
     poly = np.array([to_px(p) for p in [(0, 0), (s.PAPER_W, 0), (s.PAPER_W, s.PAPER_H), (0, s.PAPER_H)]], np.int32)
     cv2.fillPoly(roi, [poly], 255)
@@ -132,7 +114,6 @@ def photo_metrics(tracker, frame, plan, out, px_per_mm=3.0, margin=30.0):
     samples = [to_px(q) for st in plan for q in resample(st, 1.0)]
     h, w = ink.shape
     cov = [d_ink[int(round(y)), int(round(x))] <= 2.0 for x, y in samples if 0 <= x < w and 0 <= y < h]
-    # picture: rectified photo + plan in green
     vis = rect.copy()
     for st in plan:
         pts = np.array([to_px(p) for p in st], np.int32)
@@ -148,37 +129,30 @@ def photo_metrics(tracker, frame, plan, out, px_per_mm=3.0, margin=30.0):
             "plan_covered_by_ink_2mm_%": round(100.0 * float(np.mean(cov)) if cov else 0.0, 1)}
 
 
-def draw_comparison(plan, est, true_trail, s, path, px_per_mm=3.0, margin=20.0):
+def draw_comparison(plan, est, s, path, px_per_mm=3.0, margin=20.0):
     w = int((s.PAPER_W + 2 * margin) * px_per_mm)
     h = int((s.PAPER_H + 2 * margin) * px_per_mm)
     img = np.full((h, w, 3), 255, np.uint8)
     to_px = lambda p: (int(round((p[0] + margin) * px_per_mm)), int(round((s.PAPER_H + margin - p[1]) * px_per_mm)))
     for a, b in zip(plan, plan[1:]):
-        cv2.line(img, to_px(a[-1]), to_px(b[0]), (210, 210, 210), 1, cv2.LINE_AA)   # pen-up moves
+        cv2.line(img, to_px(a[-1]), to_px(b[0]), (210, 210, 210), 1, cv2.LINE_AA)
     for st in plan:
         cv2.polylines(img, [np.array([to_px(p) for p in st])], False, (160, 230, 160), 7, cv2.LINE_AA)
-    for st in (true_trail or []):
-        if len(st) > 1:
-            cv2.polylines(img, [np.array([to_px(p) for p in st])], False, (40, 40, 220), 1, cv2.LINE_AA)
     for st in est:
         if len(st) > 1:
             cv2.polylines(img, [np.array([to_px(p) for p in st])], False, (200, 90, 0), 1, cv2.LINE_AA)
     legend = [("planned (2 mm wide band)", (120, 200, 120)), ("camera estimate", (200, 90, 0))]
-    if true_trail:
-        legend.append(("true pen (simulator)", (40, 40, 220)))
     for i, (txt, col) in enumerate(legend):
         cv2.putText(img, txt, (10, 22 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
     cv2.imwrite(str(path), img)
 
 
-def evaluate(plan, rows, tracker, final_frame, out, true_trail=None):
+def evaluate(plan, rows, tracker, final_frame, out):
     est = estimated_strokes(rows, len(plan))
     res = {"camera_estimate": path_metrics(plan, est)}
-    if true_trail:
-        res["true_pen_simulator"] = path_metrics(plan, true_trail)
     if final_frame is not None:
         res["photo"] = photo_metrics(tracker, final_frame, plan, out)
-    draw_comparison(plan, est, true_trail, tracker.s, out / "plan_vs_drawn.png")
+    draw_comparison(plan, est, tracker.s, out / "plan_vs_drawn.png")
     if rows:
         res["duration_s"] = rows[-1]["t"]
     (out / "metrics.json").write_text(json.dumps(res, indent=1), encoding="utf-8")

@@ -1,17 +1,3 @@
-"""
-Overhead-camera tracking with ArUco markers.
-
-  * 4 corner markers -> homography H: image pixels -> paper millimetres.
-    The camera is on a tripod, so H is measured once at the start (median of
-    many frames) and then LOCKED. That way it doesn't matter if the robot later
-    covers a corner marker.
-  * 1 marker on the robot -> pen position (x, y) and heading theta on the paper.
-
-Parallax: the robot marker is ~5 cm above the paper, so H (made for the paper
-plane) puts it slightly too far from the point right below the camera. For a
-camera looking (roughly) straight down, the fix is a scale towards that point
-by (Hc - h) / Hc, where Hc is the camera height and h the marker height.
-"""
 import math
 
 import cv2
@@ -25,7 +11,7 @@ def _make_detector(dict_name):
     dictionary = aruco.getPredefinedDictionary(getattr(aruco, dict_name))
     params = aruco.DetectorParameters()
     params.cornerRefinementMethod = aruco.CORNER_REFINE_SUBPIX
-    if hasattr(aruco, "ArucoDetector"):                       # OpenCV >= 4.7
+    if hasattr(aruco, "ArucoDetector"):
         det = aruco.ArucoDetector(dictionary, params)
         return lambda gray: det.detectMarkers(gray)
     return lambda gray: aruco.detectMarkers(gray, dictionary, parameters=params)
@@ -35,30 +21,26 @@ class Tracker:
     def __init__(self, s):
         self.s = s
         self._detect = _make_detector(s.ARUCO_DICT)
-        self.H = None          # image -> paper
-        self.Hinv = None       # paper -> image
-        self.nadir = None      # paper point right below the camera
+        self.H = None
+        self.Hinv = None
+        self.nadir = None
         self.cam_height = s.CAMERA_HEIGHT_MM
         self._samples = {i: [] for i in s.CORNER_IDS}
         self.lost_frames = 0
 
-    # ------------------------------------------------------------ detection
     def detect(self, frame):
-        """{marker_id: 4x2 array of image corners (TL, TR, BR, BL)}"""
         gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         corners, ids, _ = self._detect(gray)
         if ids is None:
             return {}
         return {int(i): c.reshape(4, 2).astype(np.float64) for i, c in zip(ids.ravel(), corners)}
 
-    # ------------------------------------------------------------ paper
     def corner_positions(self):
         s = self.s
         a, b, c, d = s.CORNER_IDS
         return {a: (0.0, 0.0), b: (s.PAPER_W, 0.0), c: (s.PAPER_W, s.PAPER_H), d: (0.0, s.PAPER_H)}
 
     def add_paper_sample(self, markers):
-        """Collect corner marker centres; returns how many corners were seen."""
         seen = 0
         for i in self.s.CORNER_IDS:
             if i in markers:
@@ -70,24 +52,18 @@ class Tracker:
         return all(len(v) >= min_samples for v in self._samples.values())
 
     def lock_paper(self, frame_shape):
-        """Compute H from the median of the collected samples."""
         pos = self.corner_positions()
         img = np.array([np.median(self._samples[i], axis=0) for i in self.s.CORNER_IDS])
         pap = np.array([pos[i] for i in self.s.CORNER_IDS])
         self.H, _ = cv2.findHomography(img, pap)
         self.Hinv = np.linalg.inv(self.H)
         h, w = frame_shape[:2]
-        self.nadir = self.to_paper([[w / 2.0, h / 2.0]])[0]      # fallback: image centre
+        self.nadir = self.to_paper([[w / 2.0, h / 2.0]])[0]
         self.cam_height = self.s.CAMERA_HEIGHT_MM
         self._locate_camera(img, pap, w, h)
         return self.H
 
     def _locate_camera(self, img, pap, w, h):
-        """Where exactly is the camera? (needed for the parallax of the high robot marker)
-        A tilt of only 2 deg moves the point under the camera ~3 cm away from the
-        image centre. The focal length comes from the image scale (px per mm on
-        the paper) times the measured camera height, so no chessboard calibration
-        is needed; then solvePnP on the 4 corner markers gives the camera position."""
         hc = self.s.CAMERA_HEIGHT_MM
         if not hc or hc <= 0:
             return
@@ -102,10 +78,10 @@ class Tracker:
         if not ok:
             return
         R, _ = cv2.Rodrigues(rvec)
-        C = (-R.T @ tvec).ravel()                 # camera centre in paper coordinates
-        if C[2] < 0:                              # mirrored solution: camera below the paper
+        C = (-R.T @ tvec).ravel()
+        if C[2] < 0:
             return
-        if 0.5 * hc < C[2] < 2.0 * hc:            # sanity check
+        if 0.5 * hc < C[2] < 2.0 * hc:
             self.nadir = C[:2]
             self.cam_height = float(C[2])
 
@@ -117,10 +93,7 @@ class Tracker:
         pts = np.asarray(pts, np.float64).reshape(-1, 1, 2)
         return cv2.perspectiveTransform(pts, self.Hinv).reshape(-1, 2)
 
-    # ------------------------------------------------------------ robot
     def marker_on_paper(self, markers):
-        """Robot marker centre (x, y) and the angle of its 'up' direction, both
-        in paper coordinates with the parallax correction. None if not seen."""
         c = markers.get(self.s.ROBOT_ID)
         if c is None or self.H is None:
             return None
@@ -147,9 +120,6 @@ class Tracker:
         return Pose(float(pen[0]), float(pen[1]), theta, t)
 
     def visible_region(self, frame_shape, inset_px=12):
-        """Polygon (paper mm) where the ROBOT marker centre can be and still be
-        seen by the camera: image border mapped to the paper, with the same
-        parallax correction as the marker."""
         h, w = frame_shape[:2]
         n = 10
         border = [(x, inset_px) for x in np.linspace(inset_px, w - inset_px, n)]
@@ -162,13 +132,10 @@ class Tracker:
             p = self.nadir + (p - self.nadir) * (hc - hm) / hc
         return p.astype(np.float32)
 
-    # ------------------------------------------------------------ drawing
     def rectify(self, frame, px_per_mm=2.0, margin=30.0):
-        """Top-down 'scan' of the paper (y up like the paper frame)."""
         s = self.s
         w = int((s.PAPER_W + 2 * margin) * px_per_mm)
         h = int((s.PAPER_H + 2 * margin) * px_per_mm)
-        # paper mm -> rectified pixel
         P = np.array([[px_per_mm, 0, margin * px_per_mm],
                       [0, -px_per_mm, (s.PAPER_H + margin) * px_per_mm],
                       [0, 0, 1]])
