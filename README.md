@@ -15,13 +15,5 @@ This project aims to develop an autonomous system where a *Thymio* mobile robot 
 * **João Azevedo** — 68049
 * **Pedro Trindade** — 56342
 
----
 
-## Repository structure
-
-| folder | milestone |
-|---|---|
-| `writing_recognition.py`, `vlm_ocr/` | M1: handwriting recognition (Tesseract / local VLM) |
-| `vectorize/` | M2: handwriting to pen strokes (`paths.json`, mm) |
-| `robot_drawing/` | M3: Thymio drawing the strokes, localised by an overhead camera with ArUco markers |
 
