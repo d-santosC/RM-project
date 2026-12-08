@@ -1,14 +1,12 @@
 import argparse
 import csv
 import json
-import sys
 from pathlib import Path
 
 import cv2
 
 import evaluate
 import planner
-import vlm_ocr
 from common import load_settings
 from control import Executor, predict
 from session import DryRunRobot, Session, put_text
@@ -59,13 +57,6 @@ def get_strokes(args, out):
         if img is None:
             raise SystemExit("Nothing captured")
     cv2.imwrite(str(out / "word_input.png"), img)
-    if args.ocr_model:
-        try:
-            sys.path.insert(0, str(HERE.parent / "vlm_ocr"))
-            ok, buf = cv2.imencode(".jpg", img)
-            print("M1 OCR reads:", vlm_ocr.ask_model(args.ocr_model, buf.tobytes()))
-        except Exception as e:
-            print("OCR skipped:", e)
     strokes = planner.strokes_from_image(img, out / "vectorize")
     if not strokes:
         raise SystemExit("No strokes found in the image")
@@ -83,7 +74,6 @@ def parse_args():
     ap.add_argument("--no-robot", action="store_true", help="real camera, no Thymio")
     ap.add_argument("--headless", action="store_true", help="no windows")
     ap.add_argument("--no-calibration", action="store_true", help="ignore calibration.json")
-    ap.add_argument("--ocr-model", help="also print what the M1 VLM OCR reads (Ollama model)")
     ap.add_argument("--out", default="output_m3")
     ap.add_argument("--video-every", type=int, default=3, help="save every Nth frame to run.mp4, 0 = off")
     return ap.parse_args()
