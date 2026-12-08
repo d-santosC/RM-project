@@ -17,6 +17,7 @@ LED = {"WAIT_START": (0, 0, 32), "TRAVEL": (0, 0, 32), "APPROACH": (0, 0, 32), "
        "DONE": (0, 32, 32)}
 
 
+# open the word camera and capture a centered word image
 def capture_word(spec, box_w=500, box_h=150):
     from session import Camera
     cam = Camera(spec)
@@ -25,6 +26,7 @@ def capture_word(spec, box_w=500, box_h=150):
         while True:
             _, frame = cam.read()
             h, w = frame.shape[:2]
+            # center the capture box in the mirrored preview
             x1, y1 = (w - box_w) // 2, (h - box_h) // 2
             show = cv2.flip(frame, 1)
             cv2.rectangle(show, (x1, y1), (x1 + box_w, y1 + box_h), (0, 255, 0), 2)
@@ -32,6 +34,7 @@ def capture_word(spec, box_w=500, box_h=150):
                         cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
             cv2.imshow("Word camera", show)
             k = cv2.waitKey(1) & 0xFF
+            # copy only the selected region so later vectorization uses a clean image
             if k == ord(" "):
                 roi = frame[y1:y1 + box_h, x1:x1 + box_w].copy()
                 break
@@ -43,6 +46,7 @@ def capture_word(spec, box_w=500, box_h=150):
     return roi
 
 
+# load a saved path, text, image, or camera-captured word as drawing strokes
 def get_strokes(args, out):
     if args.paths:
         return planner.load_paths_json(args.paths)
@@ -63,6 +67,7 @@ def get_strokes(args, out):
     return strokes
 
 
+# read command-line options for the input and camera setup
 def parse_args():
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
@@ -79,7 +84,9 @@ def parse_args():
     return ap.parse_args()
 
 
+# run calibration, stroke planning, robot control, and result evaluation
 def main():
+    # load settings and prepare the output folder
     args = parse_args()
     s = load_settings(None if args.no_calibration else HERE / "calibration.json")
     print("calibration:", s._calibration_loaded or "none (config.py values)")
@@ -89,6 +96,7 @@ def main():
     ses = Session(s, camera=args.camera, no_robot=args.no_robot,
                   headless=args.headless, video_path=out / "run.mp4", video_every=args.video_every)
     try:
+        # obtain the stroke list from paths, text, an image, or the camera
         strokes = get_strokes(args, out)
     except BaseException:
         ses.close()
@@ -96,14 +104,17 @@ def main():
     tracker, robot = ses.tracker, ses.robot
     rows = []
     try:
+        # calibrate the paper before using any paper-coordinate values
         ses.lock_paper()
 
+        # find an initial robot pose for stroke planning
         pose0 = None
         for _ in range(30):
             t, frame = ses.tick()
             pose0 = tracker.robot_pose(tracker.detect(frame), t)
             if pose0:
                 break
+        # scale and order strokes into a robot movement plan
         visible = tracker.visible_region(frame.shape)
         plan, k = planner.make_plan(strokes, s, pose0.xy() if pose0 else (0.0, 0.0), visible,
                                     tracker.nadir)
@@ -113,13 +124,17 @@ def main():
 
         paused, last_led, t0 = False, None, ses.now()
         lost_since, last_move, losses = None, None, {}
+        # process camera frames and advance the drawing state machine
         while ex.state != "DONE":
+            # capture and detect the robot marker at the current time
             t_cap, frame = ses.tick()
             now = ses.now()
             markers = tracker.detect(frame)
             pose = tracker.robot_pose(markers, t_cap)
+            # predict a slightly newer pose using the last commanded velocity
             pred = predict(pose, *robot.last_cmd, ses.latency(t_cap))
 
+            # show the paper, strokes, robot, and current execution state
             img = tracker.draw_overlay(frame, plan, pred, ex.i, markers)
             if paused and pose is None:
                 put_text(img, ["ROBOT OUT OF VIEW: put it back in the picture, then press p"], y0=110)
@@ -134,8 +149,10 @@ def main():
                 break
             if key == ord("p"):
                 paused = not paused
+            # accept confirmation from the keyboard or any configured Thymio button
             confirm = key == ord(" ") or robot.button_pressed()
 
+            # remember successful tracking and the most recent physical movement
             if pose is not None:
                 lost_since = None
                 if robot.last_cmd != (0.0, 0.0):
@@ -143,6 +160,7 @@ def main():
             if paused:
                 v, w = 0.0, 0.0
             elif pose is None and tracker.lost_frames > s.MAX_LOST_FRAMES:
+                # pause after repeated tracking failures and count losses per stroke
                 if lost_since is None:
                     lost_since = now
                     losses[ex.i] = losses.get(ex.i, 0) + 1
@@ -154,21 +172,26 @@ def main():
                               f"{ex.i + 1}. Move it back / reframe the camera, then press p.")
                 v, w = 0.0, 0.0
                 if last_move and now - lost_since < s.LOST_BACKOFF_S and now - last_move[0] < 1.0:
+                    # briefly reverse the previous motion to move the robot back
                     v, w = -last_move[1][0], -last_move[1][1]
             else:
                 v, w = ex.step(pred, confirm, now)
+            # send the selected velocities and update the state LED
             robot.set_velocity(v, w)
             if LED[ex.state] != last_led:
                 last_led = LED[ex.state]
                 robot.set_led(*last_led)
 
+            # record motion and robot position for later evaluation
             row = {"t": round(now - t0, 3), "state": ex.state, "stroke": ex.i,
                    "v": round(v, 2), "w": round(w, 4), "x": "", "y": "", "theta": ""}
             if pose:
                 row.update(x=round(pose.x, 2), y=round(pose.y, 2), theta=round(pose.theta, 4))
             rows.append(row)
+        # stop the robot after the stroke state machine finishes
         robot.stop()
 
+        # optionally capture a final image with the robot removed
         final = None
         if not args.headless:
             print("Take the robot OFF the paper and press SPACE for the final photo (q = skip).")
@@ -182,6 +205,7 @@ def main():
                     break
                 if k2 in (27, ord("q")):
                     break
+        # save the execution log and evaluate the completed drawing
         if rows:
             with open(out / "log.csv", "w", newline="", encoding="utf-8") as f:
                 wr = csv.DictWriter(f, fieldnames=list(rows[-1].keys()), extrasaction="ignore")
