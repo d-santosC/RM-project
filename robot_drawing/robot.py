@@ -4,28 +4,34 @@ from common import clamp
 
 
 class RobotBase:
+    # provide the shared robot interface and motion unit conversion
     def __init__(self, s):
         self.s = s
         self.last_cmd = (0.0, 0.0)
 
+    # convert linear and angular velocity to left and right wheel units
     def wheel_units(self, v, w):
         s = self.s
         half = w * s.WHEEL_BASE_MM / 2.0
         left = (v - half) / s.MM_S_PER_UNIT
         right = (v + half) / s.MM_S_PER_UNIT
         m = max(abs(left), abs(right), 1e-9)
+        # scale both wheels when a command exceeds the maximum unit range
         if m > s.MAX_UNITS:
             left, right = left * s.MAX_UNITS / m, right * s.MAX_UNITS / m
         return int(round(left)), int(round(right))
 
+    # store and send a linear and angular velocity command
     def set_velocity(self, v, w):
         self.last_cmd = (v, w)
         self.set_wheels(*self.wheel_units(v, w))
 
+    # stop both wheels
     def stop(self):
         self.last_cmd = (0.0, 0.0)
         self.set_wheels(0, 0)
 
+    # hardware-specific implementations send wheel speeds to the robot
     def set_wheels(self, left, right):
         raise NotImplementedError
 
@@ -40,9 +46,11 @@ class RobotBase:
 
 
 class ThymioRobot(RobotBase):
+    # control a physical Thymio through the device manager
     BUTTONS = ("button.center", "button.forward", "button.backward",
                "button.left", "button.right")
 
+    # connect to the Thymio and prepare button and motor control
     def __init__(self, s, timeout=15):
         super().__init__(s)
         try:
@@ -69,26 +77,32 @@ class ThymioRobot(RobotBase):
         self._was_pressed = False
         print("Thymio connected.")
 
+    # clamp and send wheel speeds, avoiding repeated or too-frequent updates
     def set_wheels(self, left, right):
         left = int(clamp(left, -500, 500))
         right = int(clamp(right, -500, 500))
         now = time.monotonic()
         stop = left == 0 and right == 0
         if self._sent is not None:
+            # unchanged targets do not need another device-manager update
             if (left, right) == self._sent:
                 self.client.process_waiting_messages()
                 return
+            # ignore small moving changes and respect the minimum update interval
             small = max(abs(left - self._sent[0]), abs(right - self._sent[1])) <= 2
             if (small and not stop) or (now - self._t_sent < self._interval and not stop):
                 self.client.process_waiting_messages()
                 return
+        # send motor targets and remember this command for the next update
         self.node.send_set_variables({"motor.left.target": [left], "motor.right.target": [right]})
         self._sent, self._t_sent = (left, right), now
         self.client.process_waiting_messages()
 
+    # set the top RGB led color
     def set_led(self, r, g, b):
         self.node.send_set_variables({"leds.top": [int(r), int(g), int(b)]})
 
+    # return true only when a button changes from released to pressed
     def button_pressed(self):
         self.client.process_waiting_messages()
         try:
@@ -99,6 +113,7 @@ class ThymioRobot(RobotBase):
         self._was_pressed = down
         return fired
 
+    # stop motors, turn off leds, and release the Thymio connection
     def close(self):
         try:
             self._aw(self.node.set_variables({"motor.left.target": [0], "motor.right.target": [0]}))
