@@ -2,7 +2,7 @@ import math
 
 from common import Pose, clamp, wrap
 
-
+# predict the next pose using a differential-drive motion model
 def predict(pose, v, w, dt):
     if pose is None or dt <= 0:
         return pose
@@ -11,14 +11,17 @@ def predict(pose, v, w, dt):
                 wrap(pose.theta + w * dt), pose.t + dt)
 
 
+# follow straight line segments with forward and angular motion
 class SegmentFollower:
     def __init__(self, s):
         self.s = s
         self.rotating = False
 
+    # clear pure-rotation mode
     def reset(self):
         self.rotating = False
 
+    # rotate in place toward the target angle
     def rotate_to(self, pose, target):
         s = self.s
         err = wrap(target - pose.theta)
@@ -27,25 +30,31 @@ class SegmentFollower:
         w = math.copysign(clamp(s.K_ROTATE * abs(err), s.W_MIN, s.W_MAX), err)
         return w, False
 
+    # follow segment [a, b] and return forward speed, angular speed, and completion
     def step(self, pose, a, b, v_ref, slow_at_end=True):
         s = self.s
         dx, dy = b[0] - a[0], b[1] - a[1]
         length = math.hypot(dx, dy)
+        # short segments are already complete
         if length < 0.5:
             return 0.0, 0.0, True
         ux, uy = dx / length, dy / length
+        # find progress along the segment and lateral cross-track error
         px, py = pose.x - a[0], pose.y - a[1]
         along = px * ux + py * uy
         cross = -px * uy + py * ux
         remaining = length - along
+        # stop near the end of the segment
         if remaining <= 0.4:
             self.rotating = False
             return 0.0, 0.0, True
 
+        # point toward the segment while correcting lateral error
         phi = math.atan2(uy, ux)
         theta_ref = phi - math.atan(s.K_CROSS * cross)
         err = wrap(theta_ref - pose.theta)
 
+        # rotate in place until the heading error is small
         if self.rotating or abs(err) > math.radians(s.ROTATE_START_DEG):
             self.rotating = True
             w, ok = self.rotate_to(pose, theta_ref)
@@ -61,12 +70,14 @@ class SegmentFollower:
         return v, w, False
 
 
+# measure the angle change at point b
 def _turn_angle(a, b, c):
     a1 = math.atan2(b[1] - a[1], b[0] - a[0])
     a2 = math.atan2(c[1] - b[1], c[0] - b[0])
     return abs(wrap(a2 - a1))
 
 
+# move the robot through strokes and manage pen-placement waits
 class Executor:
     def __init__(self, plan, s, log=print):
         self.plan = plan
@@ -79,16 +90,19 @@ class Executor:
         self.tries = 0
         self.travel_from = None
 
+    # return the currently selected stroke
     @property
     def stroke(self):
         return self.plan[self.i]
 
+    # change state and reset segment-following mode
     def _go(self, state, now):
         self.state = state
         self.f.reset()
         if state in ("WAIT_PEN_DOWN", "DONE"):
             self.log(f"[{now:7.1f}s] {state} stroke {self.i + 1}/{len(self.plan)}")
 
+    # return the instruction for the current state
     def message(self):
         n = len(self.plan)
         return {
@@ -102,6 +116,7 @@ class Executor:
             "DONE": "Done!",
         }[self.state]
 
+    # find the stroke's initial direction
     def _first_dir(self):
         pts = self.stroke
         j = 1
@@ -111,6 +126,7 @@ class Executor:
             return None
         return math.atan2(pts[j][1] - pts[0][1], pts[j][0] - pts[0][0])
 
+    # return a point before the stroke start
     def _pre_point(self):
         heading = self._first_dir()
         x, y = self.stroke[0]
@@ -119,16 +135,19 @@ class Executor:
         d = self.s.PRE_DIST
         return (x - d * math.cos(heading), y - d * math.sin(heading)), heading
 
+    # choose approach or alignment after travel
     def _next_after_travel(self, now):
         if self._first_dir() is None:
             self._go("ALIGN", now)
         else:
             self._go("APPROACH", now)
 
+    # advance the drawing state machine and return the required motion
     def step(self, pose, confirm, now):
         s = self.s
         st = self.state
 
+        # wait for the initial confirmation
         if st == "WAIT_START":
             if confirm and pose is not None:
                 self.tries = 0
@@ -137,6 +156,7 @@ class Executor:
             return 0.0, 0.0
         if st == "DONE":
             return 0.0, 0.0
+        # wait for the operator to change the pen position
         if st == "WAIT_PEN_DOWN":
             if confirm:
                 self.k = 0
@@ -156,6 +176,7 @@ class Executor:
         if pose is None:
             return 0.0, 0.0
 
+        # travel to the approach point with the pen out
         if st == "TRAVEL":
             target, heading = self._pre_point()
             tol = s.POS_TOL * 2 if heading is not None else s.POS_TOL
@@ -173,6 +194,7 @@ class Executor:
                 return 0.0, 0.0
             return v, w
 
+        # approach the stroke start
         if st == "APPROACH":
             target = self.stroke[0]
             pre, _ = self._pre_point()
@@ -190,6 +212,7 @@ class Executor:
                 return 0.0, 0.0
             return v, w
 
+        # align with the stroke's initial direction
         if st == "ALIGN":
             target = self._first_dir()
             if target is None:
@@ -201,6 +224,7 @@ class Executor:
                 return 0.0, 0.0
             return 0.0, w
 
+        # follow each stroke segment and stop at sharp turns
         if st == "DRAW":
             pts = self.stroke
             while True:
