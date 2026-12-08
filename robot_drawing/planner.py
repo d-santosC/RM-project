@@ -9,17 +9,24 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "vectorize"))
 
-
+'''
+Lê os traços do ficheiro paths.json feito pelo M2.
+'''
 def load_paths_json(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return [[tuple(p) for p in s] for s in data["strokes"]]
 
-
+'''
+Chama o vectorize.py do M2 para transformar uma foto em traços.
+'''
 def strokes_from_image(bgr, out_dir, epsilon=1.5):
     import vectorize
     return vectorize.vectorize(bgr, width_mm=100.0, epsilon=epsilon, out_dir=str(out_dir))
 
-
+'''
+Escreve um palavra com uma letra tipo manuscrita. Serve para testar
+sem escrever à mão --text Ola
+'''
 def text_image(word, height_px=260):
     font, scale, thick = cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 4.0, 9
     (tw, th), base = cv2.getTextSize(word, font, scale, thick)
@@ -27,11 +34,16 @@ def text_image(word, height_px=260):
     cv2.putText(img, word, (40, th + 40), font, scale, (20, 20, 20), thick, cv2.LINE_AA)
     return img
 
-
+'''
+Comprimento de um traço que soma aos bocadinhos.
+'''
 def _length(s):
     return sum(math.dist(a, b) for a, b in zip(s, s[1:]))
 
-
+'''
+Aumenta ou diminui a palavra sem esticar para caber no papel, até 
+32 cm de largura e pôe-na no meio.
+'''
 def fit_to_paper(strokes, s):
     pts = np.array([p for st in strokes for p in st], float)
     lo, hi = pts.min(axis=0), pts.max(axis=0)
@@ -43,7 +55,10 @@ def fit_to_paper(strokes, s):
     off = centre - (lo + size / 2) * k
     return [[tuple(np.array(p) * k + off) for p in st] for st in strokes], k
 
-
+'''
+Tira os pontos muito juntos. Fica só com pontos com pelo menos 3 mm
+entre eles. O primeiro e o último ficam sempre.
+'''
 def thin_points(st, spacing):
     if len(st) < 2:
         return st
@@ -57,7 +72,10 @@ def thin_points(st, spacing):
         out[-1] = st[-1]
     return out
 
-
+'''
+Se um traço acaba onde o seguinte começa menos de 2.5 mm, junta-os.
+Assim há menos trocas de canetas.
+'''
 def merge_touching(strokes, gap):
     out = []
     for st in strokes:
@@ -67,7 +85,11 @@ def merge_touching(strokes, gap):
             out.append(list(st))
     return out
 
-
+'''
+Escolhe a ordem dos traços. A partir de onde está o robô, vai sempre
+para o traço mais perto por qualuqer uma das pontas, e se for preciso 
+desenha-o ao contrário. 
+'''
 def order_from(strokes, start):
     rest, pos, out = list(strokes), start, []
     while rest:
@@ -80,7 +102,10 @@ def order_from(strokes, start):
         pos = st[-1]
     return out
 
-
+'''
+Faz tudo por ordem: ordenar, juntar, transformar traços minúsculos
+em pontos o ponto do i e tirar pontos a mais.
+'''
 def _build(strokes, s, start):
     strokes = order_from(strokes, start)
     strokes = merge_touching(strokes, s.MERGE_GAP_MM)
@@ -94,7 +119,10 @@ def _build(strokes, s, start):
         plan.append([tuple(map(float, p)) for p in thin_points(st, s.MIN_POINT_SPACING)])
     return plan
 
-
+'''
+Lista de todos os sítios por onde a caneta vai passar, incluindo os 
+pontos de aproximação. 
+'''
 def _pen_positions(plan, s):
     pts = [p for st in plan for p in st]
     for st in plan:
@@ -104,7 +132,12 @@ def _pen_positions(plan, s):
             pts.append((st[0][0] - s.PRE_DIST * math.cos(a), st[0][1] - s.PRE_DIST * math.sin(a)))
     return pts
 
-
+'''
+Confirma que a câmara vê sempre o marcador do robô: 
+1 - o marcador nunca sai da imagem, seja qual for a direção do robô;
+2 - visto pela câmara, o marcador do robô nunca fica por 
+cima de um marcador de canto (colados, nenhum dos dois é reconhecido)
+'''
 def fits_view(plan, s, visible, nadir=None):
     off = math.hypot(*s.PEN_OFFSET_MM)
     r = off + s.ROBOT_MARKER_MM * 0.75 + 8.0
@@ -125,7 +158,10 @@ def fits_view(plan, s, visible, nadir=None):
                 worst = min(worst, d - clear)
     return worst >= 0, worst
 
-
+'''
+Faz o plano. Se o fits_view disser que não cabe, encolhe a palavra 5%
+de cada vez (no máximo 30%) e avisa.
+'''
 def make_plan(strokes, s, start=(0.0, 0.0), visible=None, nadir=None):
     fitted, k = fit_to_paper(strokes, s)
     plan = _build(fitted, s, start)
@@ -147,7 +183,10 @@ def make_plan(strokes, s, start=(0.0, 0.0), visible=None, nadir=None):
         print(f"WARNING: the robot may still leave the camera view (short by {-margin:.0f} mm).")
     return plan, k * f
 
-
+'''
+Escreve um resumo: quantos traços, quanto desenha e quanto viaja 
+sem caneta.
+'''
 def describe(plan):
     draw = sum(_length(st) for st in plan)
     travel = sum(math.dist(a[-1], b[0]) for a, b in zip(plan, plan[1:]))

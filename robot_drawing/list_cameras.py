@@ -5,6 +5,10 @@ import cv2
 
 from session import BACKENDS, camera_names, probe_camera
 
+'''
+Mostra todas as câmaras com número, nome e se dão imagem. 
+preview mostra a imagem, check testa uma câmara, main testa todas.
+'''
 
 def preview(cap, title):
     while True:

@@ -16,7 +16,10 @@ LED = {"WAIT_START": (0, 0, 32), "TRAVEL": (0, 0, 32), "APPROACH": (0, 0, 32), "
        "WAIT_PEN_DOWN": (0, 32, 0), "DRAW": (32, 32, 0), "WAIT_PEN_UP": (32, 0, 0),
        "DONE": (0, 32, 32)}
 
-
+'''
+Abre a câmara do computador com uma caixa verde. 
+Pões a palavra na caixa e carregas no ESPAÇO.
+'''
 # open the word camera and capture a centered word image
 def capture_word(spec, box_w=500, box_h=150):
     from session import Camera
@@ -45,7 +48,11 @@ def capture_word(spec, box_w=500, box_h=150):
         cv2.destroyWindow("Word camera")
     return roi
 
-
+'''
+Arranja os traços: de um paths.json, de uma palavra escrita 
+pelo computador, de uma foto ou da câmara. 
+Se pedires --ocr-model, também escreve o que o M1 leu.
+'''
 # load a saved path, text, image, or camera-captured word as drawing strokes
 def get_strokes(args, out):
     if args.paths:
@@ -66,7 +73,9 @@ def get_strokes(args, out):
         raise SystemExit("No strokes found in the image")
     return strokes
 
-
+'''
+Lê as opções da linha de comandos.
+'''
 # read command-line options for the input and camera setup
 def parse_args():
     ap = argparse.ArgumentParser()
@@ -83,7 +92,24 @@ def parse_args():
     ap.add_argument("--video-every", type=int, default=3, help="save every Nth frame to run.mp4, 0 = off")
     return ap.parse_args()
 
-
+'''
+Faz tudo por ordem:
+1. lê a calibração e abre a câmara e o robô primeiro 
+(se falharem, falham logo, antes de escreveres a palavra);
+2. arranja os traços;
+3. fixa o papel;
+4. vê onde o robô está e faz o plano a partir daí (grava plan.json);
+5. o ciclo: foto > pose > previsão > Executor.step > rodas. 
+Teclas: ESPAÇO confirma, p pausa, q sai. 
+A luz do robô muda de cor com a etapa 
+(azul a viajar, verde à espera da caneta, amarelo a 
+desenhar, vermelho para tirar a caneta);
+6. se o robô se perder (mais de 5 fotos sem o ver): 
+para, e durante 0,5 s faz marcha atrás do último movimento 
+para voltar a aparecer. Se se perder 3 vezes no mesmo traço, 
+pausa e pede ajuda;
+7. no fim pede uma foto sem o robô, grava log.csv e chama a avaliação.
+'''
 # run calibration, stroke planning, robot control, and result evaluation
 def main():
     # load settings and prepare the output folder

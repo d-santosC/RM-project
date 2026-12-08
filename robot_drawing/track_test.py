@@ -9,7 +9,11 @@ import numpy as np
 from common import CALIBRATION_FILE, load_settings
 from session import Session, put_text
 
-
+'''
+Testa a câmara sem o robô. Mexes o marcador à mão e vês a posição 
+em mm, o ângulo, o tremer (jitter) e o rasto numa vista de cima 
+com uma grelha de 5 em 5 cm.
+'''
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", required=True, help="overhead camera index (or a video file)")

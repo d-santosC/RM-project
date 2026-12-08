@@ -9,7 +9,10 @@ import numpy as np
 from robot import RobotBase, ThymioRobot
 from tracker import Tracker
 
-
+'''
+Um robô de faz de conta. Não mexe nada, só guarda os números das rodas
+para os mostrar no ecrã. Serve para testar sem o Thymio.
+'''
 class DryRunRobot(RobotBase):
     # simulate a robot without sending real motor commands
     def __init__(self, s):
@@ -24,6 +27,9 @@ BACKENDS = {"dshow": getattr(cv2, "CAP_DSHOW", 700), "msmf": getattr(cv2, "CAP_M
             "any": cv2.CAP_ANY}
 
 
+'''
+Em Windows, pede a lista dos nomes das câmaras.
+'''
 # list camera names on Windows for name-based camera selection
 def camera_names():
     if os.name != "nt":
@@ -34,7 +40,11 @@ def camera_names():
     except Exception:
         return []
 
-
+'''
+Percebe aquilo que se escreveu na --camera. Pode ser um 0 ou um 1,
+um sistema e número como msmf:1, parte do nome como EOS
+ou um vídeo gravado.
+'''
 # convert a camera argument into a video file or backend and camera index
 def parse_camera(spec):
     spec = str(spec)
@@ -54,11 +64,17 @@ def parse_camera(spec):
     raise SystemExit(f"No camera named '{spec}'. Cameras: {names or 'unknown (pip install pygrabber)'}")
 
 
+'''
+Diz se a imagem é preta.
+'''
 # check whether a frame is missing or almost completely black
 def frame_is_black(frame):
     return frame is None or (frame.mean() < 8 and frame.std() < 6)
 
-
+'''
+Fica a ler imagens até chegar uma imagem que não seja preta, ou 
+até acabar o tempo.
+'''
 # wait until the camera produces a usable, non-black frame
 def _read_until_picture(cap, wait_s, verbose=False):
     frame, t0, said = None, time.monotonic(), 0
@@ -75,7 +91,10 @@ def _read_until_picture(cap, wait_s, verbose=False):
         time.sleep(0.03)
     return False, frame
 
-
+'''
+Abre a câmara e espera por uma imagem a sério. Se a imagem for
+pequena tenta 1280x720; se isso a deixar preta volta atrás.
+'''
 # open a camera and optionally retry at a larger resolution
 def probe_camera(index, backend, wait_s=10.0, want=(1280, 720), verbose=False):
     cap = cv2.VideoCapture(index, backend)
@@ -106,6 +125,11 @@ def probe_camera(index, backend, wait_s=10.0, want=(1280, 720), verbose=False):
 
 # open and read frames from a physical camera or replayed video
 class Camera:
+    '''
+    Abre a câmara, tenta 2 vezes e esepra até 45s, e explica o que
+    fazer se falhar. Põe o buffer a 1 para as fotos chegarem mais
+    frescas.
+    '''
     def __init__(self, spec, wait_s=45.0, tries=2):
         kind, index, name = parse_camera(spec)
         self.is_file = kind == "file"
@@ -138,6 +162,10 @@ class Camera:
         print(f"Using {label}: {w}x{h}")
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
+    '''
+    Devolve a hora e a foto. Com um vídeo, espera 1/30 para andar
+    à velocidade normal.
+    '''
     # read one frame and apply simulated video timing for replay files
     def read(self):
         ok, frame = self.cap.read()
@@ -147,6 +175,9 @@ class Camera:
             time.sleep(1 / 30)
         return time.monotonic(), frame
 
+    '''
+    Fecha a câmara.
+    '''
     # release the OpenCV capture resource
     def release(self):
         self.cap.release()
@@ -154,6 +185,9 @@ class Camera:
 
 # coordinate the camera, tracker, robot, display, and optional video output
 class Session:
+    '''
+    Junta tudo: câmara, robô e o tracker.
+    '''
     # initialize the hardware or dry-run components used by a drawing session
     def __init__(self, s, camera, no_robot=False, headless=False, video_path=None, video_every=3):
         self.s = s
@@ -167,6 +201,9 @@ class Session:
         self.robot = DryRunRobot(s) if no_robot else ThymioRobot(s)
         self.tracker = Tracker(s)
 
+    '''
+    Tira a próxima foto.
+    '''
     # read a frame and apply session-level mirroring if enabled
     def tick(self):
         t, frame = self.cam.read()
@@ -174,14 +211,24 @@ class Session:
             frame = cv2.flip(frame, 1)
         return t, frame
 
+    '''
+    Que horas são agora.
+    '''
     # return the session clock time for log and timeout calculations
     def now(self):
         return time.monotonic()
 
+    '''
+    O atraso da câmara.
+    '''
     # report the configured delay used to predict the robot during capture latency
     def latency(self, t_cap):
         return self.s.CAMERA_LATENCY_S
 
+    '''
+    Mostra a imagem na janela e, de 3 em 3 fotos, grava-a no 
+    vídeo run.mp4. Devolve a tecla carregada.
+    '''
     # optionally record a frame and display it in the OpenCV window
     def show(self, img, wait=1):
         self._n += 1
@@ -197,6 +244,12 @@ class Session:
         cv2.imshow("M3", img)
         return cv2.waitKey(wait) & 0xFF
 
+
+    '''
+    Olha para os 4 cantos durante um bocado até ter pleo menos 15 
+    medições de cada um, e depois fica o papel. Nos primeiros 3s
+    também testa se a imagem vem ao espelho.
+    '''
     # collect corner-marker samples and determine the paper coordinate transform
     def lock_paper(self, timeout=60):
         print("Looking for the 4 corner markers (keep them uncovered)...")
@@ -236,6 +289,10 @@ class Session:
         print("Paper locked. Point under the camera =", np.round(tr.nadir, 1), "mm")
         return frame
 
+
+    '''
+    Para o robô, fecha o vídeo, a câmara e as janelas.
+    '''
     # stop the robot and release camera, video, and OpenCV resources
     def close(self):
         try:
@@ -247,7 +304,10 @@ class Session:
             if not self.headless:
                 cv2.destroyAllWindows()
 
-
+'''
+Escurece uma faixa da imagem e escreve texto branco por cima, 
+para se ler bem.
+'''
 # draw a translucent text band over a camera or result frame
 def put_text(img, lines, y0=28):
     h = 26 * len(lines) + 10

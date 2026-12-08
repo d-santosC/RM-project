@@ -5,7 +5,10 @@ import numpy as np
 
 from common import Pose
 
-
+'''
+Prepara o detetor de marcadores com afinação dos cantos ao subpíxel
+(mais precisão que um píxel)
+'''
 def _make_detector(dict_name):
     # Create the configured ArUco dictionary and refine marker corners
     aruco = cv2.aruco
@@ -21,6 +24,10 @@ def _make_detector(dict_name):
 
 
 class Tracker:
+    '''
+    Guarda os número e prepara as listas vazias para as medições 
+    dos cantos.
+    '''
     # Converts between camera pixels and paper coordinates and tracks the robot
     def __init__(self, s):
         self.s = s
@@ -35,6 +42,10 @@ class Tracker:
         self._samples = {i: [] for i in s.CORNER_IDS}
         self.lost_frames = 0
 
+    '''
+    Encontra os marcadores na foto e devolve, para cada número, 
+    os seus 4 cantos.
+    '''
     def detect(self, frame):
         # Detection requires a grayscale image.
         gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -45,12 +56,19 @@ class Tracker:
         # floating-point coordinates.
         return {int(i): c.reshape(4, 2).astype(np.float64) for i, c in zip(ids.ravel(), corners)}
 
+    '''
+    Onde é que cada canto está no papel em mm. Canto 0 = (0, 0);
+    Canto 1 = (560, 0), e assim.
+    '''
     def corner_positions(self):
         # Define the physical paper coordinate system in millimeters
         s = self.s
         a, b, c, d = s.CORNER_IDS
         return {a: (0.0, 0.0), b: (s.PAPER_W, 0.0), c: (s.PAPER_W, s.PAPER_H), d: (0.0, s.PAPER_H)}
 
+    '''
+    Guarda o centro de cada canto que se vê na foto.
+    '''
     def add_paper_sample(self, markers):
         # Store the center position of every currently visible paper corner
         seen = 0
@@ -60,10 +78,19 @@ class Tracker:
                 seen += 1
         return seen
 
+    '''
+    Já temos 15 medições de cada canto?
+    '''
     def paper_ready(self, min_samples=15):
         # Require enough samples for every corner before locking the calibration
         return all(len(v) >= min_samples for v in self._samples.values())
 
+    '''
+    Faz a homografia, ou seja, o tradutor foto > papel, com a mediana 
+    das medições. A mediana ignora as medições estranhas. Depois disso
+    o tradutor fica trancado: se o robô tapar um canto mais tarde, não
+    faz mal, porque a câmara não se mexe.  
+    '''
     def lock_paper(self, frame_shape):
         # Use the median detected position for each corner to reduce jitter
         pos = self.corner_positions()
@@ -81,6 +108,12 @@ class Tracker:
         self._locate_camera(img, pap, w, h)
         return self.H
 
+
+    '''
+    Descobre onde a câmara está mesmo (posição e altura), usando os
+    4 cantos e o solvePnP do OpenCV. Precisamos disto para a correção
+    de paralaxe.
+    '''
     def _locate_camera(self, img, pap, w, h):
         # Solve for the camera position only when a valid height is configured
         hc = self.s.CAMERA_HEIGHT_MM
@@ -114,16 +147,28 @@ class Tracker:
             self.nadir = C[:2]
             self.cam_height = float(C[2])
 
+    '''
+    Ponto da foto > ponto do papel
+    '''
     # Transform pixel points into paper coordinates in mm
     def to_paper(self, pts):
         pts = np.asarray(pts, np.float64).reshape(-1, 1, 2)
         return cv2.perspectiveTransform(pts, self.H).reshape(-1, 2)
 
+
+    '''
+    Ponto do papel > ponto da foto 
+    '''
     # Transform paper coordinates in mm into pixels
     def to_image(self, pts):
         pts = np.asarray(pts, np.float64).reshape(-1, 1, 2)
         return cv2.perspectiveTransform(pts, self.Hinv).reshape(-1, 2)
 
+
+    '''
+    Pôe os cantos do marcador do robô no papel, corrige a paralaxe,
+    e devolve o centro e o ângulo da "seta para cima" do marcador.
+    '''
     # Locate the configured robot marker and return its paper position and heading
     def marker_on_paper(self, markers):
 
@@ -145,7 +190,11 @@ class Tracker:
         return centre, math.atan2(up[1], up[0])
 
 
-
+    '''
+    A partir do centro e do ângulo do marcador, calcula onde está a 
+    caneta - soma o PEN_OFFSET_MM rodado pelo ângulo. Se não vir o 
+    marcador, conta mais uma foto perdida.
+    '''
     def robot_pose(self, markers, t=0.0):
         # find the actual pen-tip pose
         m = self.marker_on_paper(markers)
@@ -164,7 +213,10 @@ class Tracker:
         theta = ang + math.radians(self.s.HEADING_OFFSET_DEG)
         return Pose(float(pen[0]), float(pen[1]), theta, t)
 
-
+    '''
+    Desenha no papel a zona onde o marcador do robô ainda aparece na 
+    foto - a borda da imagem passada para mm.
+    '''
     def visible_region(self, frame_shape, inset_px=12):
         # Build a border just inside the camera frame, then map it to paper coordinates
         h, w = frame_shape[:2]
@@ -181,6 +233,10 @@ class Tracker:
             p = self.nadir + (p - self.nadir) * (hc - hm) / hc
         return p.astype(np.float32)
 
+    '''
+    Transforma a foto numa digitalização do papel vista de cima, 
+    direitinha.
+    '''
     def rectify(self, frame, px_per_mm=2.0, margin=30.0):
         # top-down image of the paper
         s = self.s
@@ -194,6 +250,12 @@ class Tracker:
                       [0, 0, 1]])
         return cv2.warpPerspective(frame, P @ self.H, (w, h)), P
 
+
+    '''
+    Desenha por cima da foto: os marcadores, o retângulo do papel,
+    os traços (vermelho - falta, verde - feito) 
+    e uma seta rosa com a pose do robô.
+    '''
     def draw_overlay(self, frame, strokes=None, pose=None, done_upto=None, markers=None):
         out = frame.copy()
 

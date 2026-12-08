@@ -10,14 +10,20 @@ from common import aruco_marker_image
 DPI = 300
 MM = DPI / 25.4
 
-
+'''
+Escolher a letra para escrever nas etiquetas.
+'''
 def font(size_px):
     try:
         return ImageFont.load_default(size=size_px)
     except TypeError:
         return ImageFont.load_default()
 
-
+'''
+Faz um "azulejo" com o marcador, uma margem 
+branca (o detetor precisa dela), o nome e uma seta a dizer
+onde é a frente.
+'''
 def marker_tile(dictionary, mid, size_mm, label):
     side = int(round(size_mm * MM))
     quiet = int(round(6 * MM))
@@ -33,7 +39,11 @@ def marker_tile(dictionary, mid, size_mm, label):
     d.polygon([(ax - int(2 * MM), y + int(3 * MM)), (ax + int(2 * MM), y + int(3 * MM)), (ax, y)], fill=0)
     return tile
 
-
+'''
+Põs os 4 marcadores dos cantos e o do robô numa folha A4, mais
+uma linha de 100 mm para confirmar que a impressora não encolheu
+a folha. Grava o PDF e um PNG.
+'''
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="markers_a4")

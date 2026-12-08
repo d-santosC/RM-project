@@ -9,6 +9,13 @@ class RobotBase:
         self.s = s
         self.last_cmd = (0.0, 0.0)
 
+    '''
+    Tansforma v e w em números para as rodas. 
+    Roda esquerda = v - w x metade da distância entre rodas; 
+    roda direita = v + w x metade. 
+    Se um número passar de 300, diminui os dois na mesma proporção, 
+    para a curva ficar com a mesma forma (só mais lenta).
+    '''
     # convert linear and angular velocity to left and right wheel units
     def wheel_units(self, v, w):
         s = self.s
@@ -21,11 +28,18 @@ class RobotBase:
             left, right = left * s.MAX_UNITS / m, right * s.MAX_UNITS / m
         return int(round(left)), int(round(right))
 
+    '''
+    Guarda a ordem (o predict e a marcha atrás de quando se 
+    perde precisam dela) e manda-a às rodas.
+    '''
     # store and send a linear and angular velocity command
     def set_velocity(self, v, w):
         self.last_cmd = (v, w)
         self.set_wheels(*self.wheel_units(v, w))
 
+    '''
+    Rodas a 0.
+    '''
     # stop both wheels
     def stop(self):
         self.last_cmd = (0.0, 0.0)
@@ -50,6 +64,12 @@ class ThymioRobot(RobotBase):
     BUTTONS = ("button.center", "button.forward", "button.backward",
                "button.left", "button.right")
 
+
+    '''
+    Liga-se ao Thymio pelo tdmclient (Thymio Device Manager client). 
+    Precisa do Thymio Suite aberto. Espera até 15 s pelo robô e 
+    "tranca-o" para mais ninguém lhe mandar ordens.
+    '''
     # connect to the Thymio and prepare button and motor control
     def __init__(self, s, timeout=15):
         super().__init__(s)
@@ -77,6 +97,13 @@ class ThymioRobot(RobotBase):
         self._was_pressed = False
         print("Thymio connected.")
 
+
+    '''
+    Manda as velocidades, mas sem encher o rádio: não manda se 
+    for igual à anterior, se a mudança for minúscula (2 unidades) 
+    ou se passou menos de 0,1 s desde a última. 
+    Uma ordem de parar passa sempre.
+    '''
     # clamp and send wheel speeds, avoiding repeated or too-frequent updates
     def set_wheels(self, left, right):
         left = int(clamp(left, -500, 500))
@@ -98,10 +125,17 @@ class ThymioRobot(RobotBase):
         self._sent, self._t_sent = (left, right), now
         self.client.process_waiting_messages()
 
+    '''
+    Muda a cor do LED de cima.
+    '''
     # set the top RGB led color
     def set_led(self, r, g, b):
         self.node.send_set_variables({"leds.top": [int(r), int(g), int(b)]})
 
+    '''
+    Diz "sim" uma única vez quando carregas num botão 
+    (não fica a dizer sim enquanto o dedo está lá).
+    '''
     # return true only when a button changes from released to pressed
     def button_pressed(self):
         self.client.process_waiting_messages()
@@ -113,6 +147,9 @@ class ThymioRobot(RobotBase):
         self._was_pressed = down
         return fired
 
+    '''
+    Para os motores, apaga a luz e destranca o robô.
+    '''
     # stop motors, turn off leds, and release the Thymio connection
     def close(self):
         try:

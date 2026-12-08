@@ -12,7 +12,10 @@ STRAIGHT_UNITS = 100
 STRAIGHT_S = 3.0
 SPIN_UNITS = 60
 
-
+'''
+Põe as rodas a uma velocidade fixa durante um tempo e anota a 
+posição e o ângulo do marcador em cada foto.
+'''
 def record(ses, left, right, duration, label):
     tr, robot = ses.tracker, ses.robot
     samples = []
@@ -35,7 +38,9 @@ def record(ses, left, right, duration, label):
         ses.show(ses.tick()[1])
     return t0, np.array(samples)
 
-
+'''
+Encontra o círculo que passa melhor por um monte de pontos.
+'''
 def fit_circle(x, y):
     A = np.column_stack([x, y, np.ones_like(x)])
     b = x ** 2 + y ** 2
@@ -43,7 +48,9 @@ def fit_circle(x, y):
     cx, cy = c[0] / 2, c[1] / 2
     return cx, cy, math.sqrt(c[2] + cx ** 2 + cy ** 2)
 
-
+'''
+Espera pelo ESPAÇO com o robô à vista.
+'''
 def wait_for_go(ses):
     if ses.headless:
         return
@@ -61,7 +68,18 @@ def wait_for_go(ses):
         if k in (27, ord("q")):
             raise SystemExit("Aborted")
 
-
+'''
+O robô faz dois movimentos:
+1. anda em frente 3 s e volta. Daí sai a velocidade real 
+(MM_S_PER_UNIT), se o marcador está torto (HEADING_OFFSET_DEG) 
+e se as rodas são diferentes (o robô faz uma curvinha).
+2. roda no sítio mais de uma volta, para um lado e para o outro.
+O marcador faz um círculo à volta do ponto onde o robô roda, 
+que é onde está a caneta. O centro do círculo dá o PEN_OFFSET_MM. 
+A rapidez a rodar dá a WHEEL_BASE_MM. Os valores dependem uns dos outros,
+por isso as contas repetem-se 4 vezes até acertarem. 
+Grava tudo no calibration.json.
+'''
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", required=True, help="index of the overhead camera")

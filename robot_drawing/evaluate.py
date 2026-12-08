@@ -4,7 +4,9 @@ import math
 import cv2
 import numpy as np
 
-
+'''
+Distância de um ponto a um bocadinho de linha reta.
+'''
 # calculate the shortest distance from a point to one line segment
 def _seg_dist(p, a, b):
     ax, ay = a
@@ -16,14 +18,18 @@ def _seg_dist(p, a, b):
     t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
     return math.dist(p, (ax + t * dx, ay + t * dy))
 
-
+'''
+Distância de um ponto a um traço inteiro (o bocadinho mais perto).
+'''
 # calculate the shortest distance from a point to an entire polyline
 def dist_to_polyline(p, poly):
     if len(poly) == 1:
         return math.dist(p, poly[0])
     return min(_seg_dist(p, a, b) for a, b in zip(poly, poly[1:]))
 
-
+'''
+O ponto do traço mais perto.
+'''
 # find the closest point on a polyline to a given point
 def nearest_on_polyline(p, poly):
     best, bq = math.inf, poly[0]
@@ -37,14 +43,19 @@ def nearest_on_polyline(p, poly):
             best, bq = d, q
     return bq
 
-
+'''
+Vê se o desenho todo ficou deslocado para o mesmo lado. 
+Se ficou, a forma está certa, só está no sítio errado.
+'''
 # estimate the constant 2d offset between planned and observed paths
 def constant_shift(plan, drawn):
     vecs = [np.subtract(p, nearest_on_polyline(p, P)) for P, D in zip(plan, drawn) if len(P) > 1
             for p in D]
     return np.mean(vecs, axis=0) if vecs else np.zeros(2)
 
-
+'''
+Põe pontos de 1 em 1 mm ao longo de um traço.
+'''
 # resample a polyline into evenly spaced points along every segment
 def resample(poly, step=1.0):
     out = [poly[0]]
@@ -53,7 +64,11 @@ def resample(poly, step=1.0):
         out += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(1, n + 1)]
     return out
 
-
+'''
+Compara o caminho que a câmara viu com o plano: distância média, 
+a pior, quanto do plano tem caminho a menos de 2 mm, e o 
+erro no início de cada traço.
+'''
 # compare planned strokes with camera-estimated strokes and calculate accuracy metrics
 def path_metrics(plan, drawn, tol=2.0):
     # for each stroke, measure observed points against the planned polyline
@@ -91,7 +106,9 @@ def path_metrics(plan, drawn, tol=2.0):
             "start_error_max_mm": round(float(np.max(starts)), 2),
             "strokes_drawn": len(starts), "strokes_planned": len(plan)}
 
-
+'''
+Tira do registo as posições da caneta enquanto estava a desenhar.
+'''
 # extract camera-estimated drawing points from rows in the draw state
 def estimated_strokes(rows, n):
     out = [[] for _ in range(n)]
@@ -100,7 +117,10 @@ def estimated_strokes(rows, n):
             out[r["stroke"]].append((float(r["x"]), float(r["y"])))
     return out
 
-
+'''
+Pega na foto final, endireita-a, encontra a tinta e compara a 
+tinta com o plano. Mede o desenho verdadeiro no papel.
+'''
 # compare a final photograph with the planned strokes on a rectified paper view
 def photo_metrics(tracker, frame, plan, out, px_per_mm=3.0, margin=30.0):
     
@@ -159,7 +179,10 @@ def photo_metrics(tracker, frame, plan, out, px_per_mm=3.0, margin=30.0):
             "ink_within_2mm_%": round(100.0 * float((vals <= 2.0).mean()), 1),
             "plan_covered_by_ink_2mm_%": round(100.0 * float(np.mean(cov)) if cov else 0.0, 1)}
 
-
+'''
+Faz a imagem plan_vs_drawn.png (verde grosso = plano,
+azul = o que a câmara viu, cinzento = viagens sem caneta).
+'''
 # draw planned and camera-estimated strokes side by side on one paper image
 def draw_comparison(plan, est, s, path, px_per_mm=3.0, margin=20.0):
     
@@ -186,7 +209,9 @@ def draw_comparison(plan, est, s, path, px_per_mm=3.0, margin=20.0):
         cv2.putText(img, txt, (10, 22 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
     cv2.imwrite(str(path), img)
 
-
+'''
+Faz tudo e grava metrics.json.
+'''
 # combine camera, photograph, duration, and image metrics into the final report
 def evaluate(plan, rows, tracker, final_frame, out):
     

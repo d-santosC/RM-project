@@ -3,7 +3,11 @@ import time
 from common import load_settings
 from robot import ThymioRobot
 
-
+'''
+Confirma que o computador fala com o Thymio: luz verde, 
+roda para um lado, para o outro, e mostra os botões que 
+carregas durante 5 s.
+'''
 def main():
     s = load_settings(None)
     r = ThymioRobot(s)
