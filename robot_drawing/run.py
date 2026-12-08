@@ -8,6 +8,7 @@ import cv2
 
 import evaluate
 import planner
+import vlm_ocr
 from common import load_settings
 from control import Executor, predict
 from session import DryRunRobot, Session, put_text
@@ -61,7 +62,6 @@ def get_strokes(args, out):
     if args.ocr_model:
         try:
             sys.path.insert(0, str(HERE.parent / "vlm_ocr"))
-            import vlm_ocr
             ok, buf = cv2.imencode(".jpg", img)
             print("M1 OCR reads:", vlm_ocr.ask_model(args.ocr_model, buf.tobytes()))
         except Exception as e:

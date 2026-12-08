@@ -1,3 +1,16 @@
+"""
+List the cameras: number, NAME, and whether each one gives a picture.
+
+    python list_cameras.py           # all cameras
+    python list_cameras.py 1         # only camera 1
+
+Windows has two camera systems that number the cameras DIFFERENTLY:
+DSHOW (DirectShow, the default of this project) and MSMF. "--camera 1" means
+DSHOW camera 1; "--camera msmf:1" would be MSMF camera 1.
+Can also choose by name: --camera EOS
+Names need:  pip install pygrabber
+Each camera that gives a picture opens a preview: any key = next.
+"""
 import os
 import sys
 
