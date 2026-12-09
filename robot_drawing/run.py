@@ -86,6 +86,7 @@ def parse_args():
     src.add_argument("--text")
     ap.add_argument("--camera", required=True, help="index of the OVERHEAD camera (or a video file to replay)")
     ap.add_argument("--no-robot", action="store_true", help="real camera, no Thymio")
+    ap.add_argument("--thymio", help="name (or start of the id) of our Thymio, when several are on")
     ap.add_argument("--headless", action="store_true", help="no windows")
     ap.add_argument("--no-calibration", action="store_true", help="ignore calibration.json")
     ap.add_argument("--out", default="output_m3")
@@ -115,6 +116,8 @@ def main():
     # load settings and prepare the output folder
     args = parse_args()
     s = load_settings(None if args.no_calibration else HERE / "calibration.json")
+    if args.thymio:
+        s.THYMIO_NAME = args.thymio
     print("calibration:", s._calibration_loaded or "none (config.py values)")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

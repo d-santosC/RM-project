@@ -18,6 +18,7 @@ MAX_LOST_FRAMES = 5         #maximum number of lost frames before stopping
 LOST_BACKOFF_S = 0.5        #delay before attempting to retrace the robots steps
 
 
+THYMIO_NAME = ""            #our robot's name or start of its id ("" = the only one available)
 WHEEL_BASE_MM = 95.0        #wheel base size
 MM_S_PER_UNIT = 0.40        #conversion from mm/s to thymio motor units
 MAX_UNITS = 300             #max speed for motor

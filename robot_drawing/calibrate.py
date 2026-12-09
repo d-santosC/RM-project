@@ -85,9 +85,12 @@ def main():
     ap.add_argument("--camera", required=True, help="index of the overhead camera")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--out", default=str(CALIBRATION_FILE))
+    ap.add_argument("--thymio", help="name (or start of the id) of our Thymio, when several are on")
     args = ap.parse_args()
 
     s = load_settings(None)
+    if args.thymio:
+        s.THYMIO_NAME = args.thymio
     ses = Session(s, camera=args.camera, headless=args.headless)
     try:
         ses.lock_paper()

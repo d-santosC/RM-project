@@ -86,10 +86,14 @@ class ThymioRobot(RobotBase):
         except (ConnectionError, OSError) as e:
             raise SystemExit(f"Cannot reach the Thymio Device Manager ({e}).\n{hint}") from None
         print("Waiting for the Thymio (is Thymio Suite open and the robot on?)...")
-        self.node = aw(self.client.wait_for_node(timeout=timeout))
-        if self.node is None:
-            raise SystemExit(f"No Thymio found after {timeout} s.\n{hint}")
-        aw(self.node.lock())
+        self.node = self._choose_node(getattr(s, "THYMIO_NAME", "") or "", timeout, hint)
+        try:
+            aw(self.node.lock())
+        except Exception as e:
+            raise SystemExit(f"Cannot lock Thymio {self._label(self.node)}: {e}.\n"
+                             "Another program or PC is probably using it (close Aseba "
+                             "Studio/VPL, or pick another robot with --thymio).") from None
+        print(f"Using Thymio {self._label(self.node)}")
         self._sent = None
         self._t_sent = 0.0
         self._interval = 0.1
@@ -97,11 +101,46 @@ class ThymioRobot(RobotBase):
         self._was_pressed = False
         print("Thymio connected.")
 
+    # robot name, short id and status, e.g. "thymio-II" (id 1a2b3c4d, available)
+    def _label(self, node):
+        c = self.client
+        status = {c.NODE_STATUS_AVAILABLE: "available", c.NODE_STATUS_BUSY: "busy",
+                  c.NODE_STATUS_READY: "ready", c.NODE_STATUS_CONNECTED: "connected",
+                  c.NODE_STATUS_DISCONNECTED: "disconnected"}.get(node.status, "unknown")
+        return f'"{node.props.get("name", "")}" (id {node.id_str[:8]}, {status})'
+
+    # pick OUR robot. With several Thymios on and in range (e.g. a classroom where
+    # every wireless dongle sees every robot), the first one listed may be another
+    # group's, already locked by them. Match by name or id; never guess between many.
+    def _choose_node(self, wanted, timeout, hint):
+        aw, c = self._aw, self.client
+        if aw(c.wait_for_node(timeout=timeout)) is None:
+            raise SystemExit(f"No Thymio found after {timeout} s.\n{hint}")
+        aw(c.sleep(2.0))                       # give the other robots time to appear
+        nodes = list(c.nodes)
+        listing = "\n".join("  " + self._label(n) for n in nodes)
+        if wanted:
+            w = wanted.lower()
+            match = [n for n in nodes if n.props.get("name", "").lower() == w
+                     or n.id_str.replace("-", "").lower().startswith(w.replace("-", ""))]
+            if len(match) == 1:
+                return match[0]
+            why = "No" if not match else "More than one"
+            raise SystemExit(f'{why} Thymio matches "{wanted}". Thymios seen:\n{listing}\n'
+                             "Use the robot's name (as shown in Thymio Suite) or the start of its id.")
+        free = [n for n in nodes if n.status != c.NODE_STATUS_BUSY]
+        if len(free) == 1:
+            return free[0]
+        if not free:
+            raise SystemExit(f"Every Thymio seen is busy (used by another program/PC):\n{listing}")
+        raise SystemExit(f"{len(free)} Thymios are available, so the robot to use must be chosen:\n"
+                         f"{listing}\nRun again with  --thymio NAME  (or set THYMIO_NAME in config.py).")
+
 
     '''
-    Manda as velocidades, mas sem encher o rádio: não manda se 
-    for igual à anterior, se a mudança for minúscula (2 unidades) 
-    ou se passou menos de 0,1 s desde a última. 
+    Manda as velocidades, mas sem encher o rádio: não manda se
+    for igual à anterior, se a mudança for minúscula (2 unidades)
+    ou se passou menos de 0,1 s desde a última.
     Uma ordem de parar passa sempre.
     '''
     # clamp and send wheel speeds, avoiding repeated or too-frequent updates

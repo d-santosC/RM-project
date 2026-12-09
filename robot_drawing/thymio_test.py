@@ -1,3 +1,4 @@
+import argparse
 import time
 
 from common import load_settings
@@ -9,7 +10,12 @@ roda para um lado, para o outro, e mostra os botões que
 carregas durante 5 s.
 '''
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--thymio", help="name (or start of the id) of our Thymio, when several are on")
+    args = ap.parse_args()
     s = load_settings(None)
+    if args.thymio:
+        s.THYMIO_NAME = args.thymio
     r = ThymioRobot(s)
     try:
         r.set_led(0, 32, 0)
